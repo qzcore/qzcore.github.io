@@ -249,6 +249,7 @@
 
       <div id="resultActionsBar" class="hidden" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
         <button id="btnBackToPortal" type="button" class="btn btn-primary">← Quay về cổng học sinh</button>
+        <button id="btnFinishExam" type="button" class="btn btn-ok hidden">🚪 Kết thúc</button>
       </div>
 
       <!-- XEM LẠI BÀI LÀM & GIẢI THÍCH CHI TIẾT KATEX -->
@@ -268,6 +269,15 @@
         </div>
         <button id="btnRetrySubmit" class="btn btn-ok" style="width:100%; margin-top:8px;" type="button">Thử nộp lại lên máy chủ</button>
       </div>
+    </section>
+    <!-- ==================== MÀN HÌNH 4: GOOD BYE! (SAU KHI KẾT THÚC CA THI) ==================== -->
+    <section id="goodbyeView" class="card hidden" style="text-align:center; padding:42px 20px;" aria-label="Kết thúc ca thi">
+      <div style="font-size:44px; margin-bottom:8px;">👋</div>
+      <h1 style="margin:0 0 10px 0; color:#1e3a8a; font-size:32px;">Good bye!</h1>
+      <p style="margin:0; color:#475569; font-size:15px; line-height:1.6;">
+        Em đã hoàn thành bài kiểm tra và xóa sạch phiên làm bài tạm trên thiết bị.<br>
+        Em có thể đóng cửa sổ trình duyệt này lại.
+      </p>
     </section>
   </main>
 
@@ -349,6 +359,7 @@
         currentIdx: 0,
         totalAwaySeconds: 0,
         violationCount: 0,
+        submitting: false,
         submitted: false
       };
 
@@ -820,6 +831,7 @@
         state.currentIdx = 0;
         state.totalAwaySeconds = 0;
         state.violationCount = 0;
+        state.submitting = false;
         state.submitted = false;
 
         if (!state.questions.length) {
@@ -844,13 +856,14 @@
         saveLocalVault();
 
         if (opts.durationSeconds && opts.durationSeconds > 0 && typeof TimerModule !== 'undefined') {
-          var deadlineMs = opts.deadlineIso ? Date.parse(opts.deadlineIso) : (Date.now() + opts.durationSeconds * 1000);
+          // Ưu tiên tính mốc hết giờ từ remainingSeconds máy chủ trả về (tránh lệch đồng hồ trên máy học sinh)
+          var deadlineMs = Date.now() + (Number(opts.durationSeconds) * 1000);
           var updateTimerText = function (secLeft) {
             var safeSec = Math.max(0, Number(secLeft) || 0);
             var m = Math.floor(safeSec / 60), s = safeSec % 60;
             document.getElementById('timerBox').innerText = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
           };
-          updateTimerText(Math.max(0, Math.round((deadlineMs - Date.now()) / 1000)));
+          updateTimerText(Number(opts.durationSeconds));
           TimerModule.start(opts.durationSeconds, deadlineMs, updateTimerText, function () {
             submitCurrentSession(true);
           });
@@ -1299,6 +1312,8 @@
         document.getElementById('resultView').classList.remove('hidden');
         document.getElementById('rescueBox').classList.add('hidden');
         document.getElementById('resultActionsBar').classList.remove('hidden');
+        document.getElementById('btnBackToPortal').classList.remove('hidden');
+        document.getElementById('btnFinishExam').classList.add('hidden');
         document.getElementById('resultScoreBox').classList.remove('hidden');
         document.getElementById('resultScoreVal').innerText = String(diem10).replace('.', ',');
         document.getElementById('resultHeading').innerText = '🎯 Hoàn thành phiên Luyện tập tự do!';
@@ -1325,6 +1340,8 @@
           document.getElementById('resultView').classList.remove('hidden');
           document.getElementById('rescueBox').classList.add('hidden');
           document.getElementById('resultActionsBar').classList.remove('hidden');
+          document.getElementById('btnBackToPortal').classList.remove('hidden');
+          document.getElementById('btnFinishExam').classList.add('hidden');
           document.getElementById('resultScoreBox').classList.remove('hidden');
           document.getElementById('resultScoreVal').innerText = String(res.diem10 !== undefined ? res.diem10 : 0).replace('.', ',');
           document.getElementById('resultHeading').innerText = '📚 Đã nộp Bài tập về nhà thành công!';
@@ -1343,7 +1360,8 @@
       }
 
       function submitExamNow(isAutoTimeout) {
-        if (state.submitted) return;
+        if (state.submitted || state.submitting) return;
+        state.submitting = true;
         var jitterMs = isAutoTimeout ? (1000 + Math.floor(Math.random() * 24000)) : 0;
         if (isAutoTimeout) {
           document.getElementById('saveState').innerText = 'Hết giờ! Đang nộp tự động sau ' + Math.round(jitterMs / 1000) + 's...';
@@ -1356,13 +1374,16 @@
             totalAwaySeconds: state.totalAwaySeconds
           }).then(function (res) {
             state.submitted = true;
+            state.submitting = false;
             if (typeof TimerModule !== 'undefined') TimerModule.stop();
             if (typeof AntiCheatModule !== 'undefined') AntiCheatModule.destroy();
             document.getElementById('examView').classList.add('hidden');
             document.getElementById('resultView').classList.remove('hidden');
             document.getElementById('rescueBox').classList.add('hidden');
             document.getElementById('reviewDetailsBox').classList.add('hidden');
-            document.getElementById('resultActionsBar').classList.add('hidden');
+            document.getElementById('resultActionsBar').classList.remove('hidden');
+            document.getElementById('btnBackToPortal').classList.add('hidden');
+            document.getElementById('btnFinishExam').classList.remove('hidden');
             document.getElementById('resultScoreBox').classList.remove('hidden');
             var shownScore = res.tongDiem !== undefined ? res.tongDiem : (res.diemTN !== undefined ? res.diemTN : '--');
             document.getElementById('resultScoreVal').innerText = String(shownScore).replace('.', ',');
@@ -1373,6 +1394,7 @@
               ' | Tổng điểm: ' + (res.tongDiem !== undefined ? res.tongDiem : 'Đang chờ chấm Tự luận') + '\n' +
               'Mã toàn vẹn TT 89: ' + (res.maToanVen || 'QZ89');
           }).catch(function (err) {
+            state.submitting = false;
             document.getElementById('examView').classList.add('hidden');
             showRescuePanel('Không gửi được bài lên máy chủ (' + (err.message || 'Mất mạng') + '). Hãy đưa Mã QR hoặc tệp .tmsave cho Giám thị!');
           });
@@ -1420,8 +1442,29 @@
         document.getElementById('resultView').classList.add('hidden');
         document.getElementById('loginView').classList.remove('hidden');
         document.getElementById('timerBox').innerText = '--:--';
+        loadPortalInfo();
         if (portalMode === 'assignment') loadAssignmentsList();
         if (portalMode === 'practice') loadPracticeTopics();
+      };
+
+      document.getElementById('btnFinishExam').onclick = function () {
+        // Chỉ xóa đúng phiên bài vừa nộp thành công + thông tin học sinh tạm (giữ nguyên URL máy chủ và các phiên cứu hộ khác nếu có)
+        try {
+          if (typeof ExamStorageModule !== 'undefined' && typeof ExamStorageModule.clearSession === 'function' && state.examId && state.maHocSinh) {
+            ExamStorageModule.clearSession(state.examId, state.maHocSinh).catch(function () {});
+          }
+        } catch (_) {}
+        try { localStorage.removeItem('qzcore_student_profile'); } catch (_) {}
+        state.answers = {};
+        state.sessionToken = '';
+        state.rescueToken = '';
+
+        document.getElementById('resultView').classList.add('hidden');
+        document.getElementById('examView').classList.add('hidden');
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('timerBox').innerText = 'Xong';
+        document.getElementById('goodbyeView').classList.remove('hidden');
+        try { window.close(); } catch (_) {}
       };
 
       // Chế độ 1: Bắt đầu kiểm tra
