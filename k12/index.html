@@ -135,6 +135,7 @@
 
       <!-- CHẾ ĐỘ 1: PHÒNG KIỂM TRA -->
       <div id="modePanelExam">
+        <div id="activeExamPickerBox" style="margin-bottom:10px;"></div>
         <div class="id-grid" style="margin-bottom:6px;">
           <div>
             <label for="inpStudentPin" style="font-weight:600; font-size:13.5px;">Ngày sinh (DDMM) / Mã PIN cá nhân</label>
@@ -319,6 +320,8 @@
       })();
 
       var portalMode = 'exam'; // 'exam' | 'assignment' | 'practice'
+      var portalActiveExams = [];
+      var selectedActiveExamFile = '';
       var practiceTopicsList = [];
       var selectedPracticeTopics = {};
 
@@ -431,6 +434,54 @@
         btn.onclick = function () { switchPortalMode(btn.getAttribute('data-mode')); };
       });
 
+      function renderActiveExamPicker() {
+        var box = document.getElementById('activeExamPickerBox');
+        var btnStart = document.getElementById('btnStartExam');
+        if (!box) return;
+        var lop = getSelectedLop().toUpperCase();
+        var matching = (portalActiveExams || []).filter(function (ex) {
+          var cls = Array.isArray(ex.allowedClasses) ? ex.allowedClasses : [];
+          if (!lop || !cls.length) return true;
+          return cls.some(function (c) { return String(c || '').trim().toUpperCase() === lop; });
+        });
+
+        if (!matching.length) {
+          selectedActiveExamFile = '';
+          box.innerHTML = '<div style="padding:10px 12px; border-radius:10px; background:#fef3c7; border:1px solid #fcd34d; color:#92400e; font-size:13.5px;">Hiện chưa có đề kiểm tra nào đang mở' + (lop ? (' cho lớp ' + escHtml(lop)) : '') + '.</div>';
+          if (btnStart) btnStart.disabled = true;
+          return;
+        }
+
+        if (btnStart) btnStart.disabled = false;
+        if (matching.length === 1) {
+          var one = matching[0];
+          selectedActiveExamFile = one.fileName || (one.examId + '.json');
+          box.innerHTML = '<div style="padding:10px 12px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; font-size:14px;">' +
+            '<strong>📝 Đề đang mở:</strong> ' + escHtml(one.title || one.examId) +
+            ' <span style="font-size:12.5px; color:#475569;">(' + (Number(one.durationMinutes) || 45) + ' phút' + (one.hasRoomPin ? ' • Có PIN' : '') + ')</span>' +
+          '</div>';
+          return;
+        }
+
+        // Từ 2 đề trở lên -> cho học sinh chọn đúng đề cần thi
+        var hasCur = matching.some(function (ex) { return (ex.fileName || (ex.examId + '.json')) === selectedActiveExamFile; });
+        if (!hasCur) selectedActiveExamFile = matching[0].fileName || (matching[0].examId + '.json');
+        var optsHtml = matching.map(function (ex) {
+          var fn = ex.fileName || (ex.examId + '.json');
+          var lbl = (ex.title || ex.examId) + ' (' + (Number(ex.durationMinutes) || 45) + ' phút' +
+            (ex.allowedClasses && ex.allowedClasses.length ? (' — Lớp ' + ex.allowedClasses.join(', ')) : '') + ')';
+          return '<option value="' + escHtml(fn) + '"' + (fn === selectedActiveExamFile ? ' selected' : '') + '>' + escHtml(lbl) + '</option>';
+        }).join('');
+
+        box.innerHTML =
+          '<label for="inpActiveExam" style="font-weight:700; font-size:13.5px; color:#1e3a8a;">📝 Chọn đề kiểm tra đang mở (' + matching.length + ' đề):</label>' +
+          '<select id="inpActiveExam" class="field">' + optsHtml + '</select>';
+        var sel = document.getElementById('inpActiveExam');
+        if (sel) {
+          sel.onchange = function () { selectedActiveExamFile = sel.value; };
+        }
+      }
+
       // Kết nối cổng thi & tải danh sách Lớp từ public_portalInfo
       function loadPortalInfo() {
         var ep = SyncModule.getEndpointUrl();
@@ -442,9 +493,12 @@
         SyncModule.call('public_portalInfo', {}).then(function (info) {
           if (!info) return;
           if (info.examTitle) document.getElementById('portalTitle').innerText = info.examTitle;
+          portalActiveExams = Array.isArray(info.activeExams) ? info.activeExams : [];
           var sel = document.getElementById('inpLop');
           sel.innerHTML = '<option value="">-- Chọn lớp --</option>';
-          var classes = (info.allowedClasses && info.allowedClasses.length) ? info.allowedClasses : (info.classes || []);
+          var classes = (info.dropdownClasses && info.dropdownClasses.length)
+            ? info.dropdownClasses
+            : ((info.allowedClasses && info.allowedClasses.length) ? info.allowedClasses : (info.classes || []));
           if (classes.length > 0) {
             classes.forEach(function (c) {
               var opt = document.createElement('option');
@@ -459,10 +513,12 @@
             document.getElementById('inpLopManual').classList.remove('hidden');
           }
           restoreStudentProfileLocal();
+          renderActiveExamPicker();
         }).catch(function () {
           document.getElementById('inpLop').classList.add('hidden');
           document.getElementById('inpLopManual').classList.remove('hidden');
           restoreStudentProfileLocal();
+          renderActiveExamPicker();
         });
       }
 
@@ -493,7 +549,11 @@
 
       document.getElementById('inpLop').addEventListener('change', function () {
         saveStudentProfileLocal();
+        renderActiveExamPicker();
         if (portalMode === 'assignment') loadAssignmentsList();
+      });
+      document.getElementById('inpLopManual').addEventListener('input', function () {
+        renderActiveExamPicker();
       });
 
       // ==================== CHẾ ĐỘ 2: BÀI TẬP VỀ NHÀ ====================
@@ -1377,6 +1437,7 @@
         saveStudentProfileLocal();
         SyncModule.call('exam_start', {
           lop: lop, maHocSinh: maHS, hoTen: hoTen, studentPin: studentPin, roomPin: roomPin,
+          examFile: selectedActiveExamFile || undefined,
           isMobilePhone: window.innerWidth < 768, viewportWidth: window.innerWidth
         }).then(function (res) {
           enterSession({
