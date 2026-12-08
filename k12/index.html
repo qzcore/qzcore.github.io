@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1e3a8a">
+  <title>QZCore Phổ Thông — Phòng kiểm tra Trực tuyến</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="./css/app.css">
+  <style>
+    :root { --primary: #1e3a8a; --accent: #2563eb; --ok: #15803d; --warn: #b45309; --err: #b91c1c; }
+    html, body { overscroll-behavior-x: none; touch-action: pan-y; font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+    .container { max-width: 780px; margin: 0 auto; padding: 14px 14px 96px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+    .btn { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: none; font-weight: 600; font-size: 15px; cursor: pointer; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-outline { background: #fff; border: 1px solid #cbd5e1; color: #0f172a; }
+    .field { width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 16px; margin-top: 6px; background: #fff; }
+    .tf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 10px; }
+    .tf-actions { display: flex; gap: 10px; }
+    .tf-actions button { flex: 1; min-height: 44px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-weight: 600; cursor: pointer; }
+    .tf-actions button.active-t { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+    .tf-actions button.active-f { background: #fee2e2; border-color: #dc2626; color: #7f1d1d; }
+    .opt-btn { width: 100%; text-align: left; min-height: 48px; padding: 12px; margin-bottom: 8px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-size: 15px; cursor: pointer; line-height: 1.45; }
+    .opt-btn.selected { background: #eff6ff; border-color: var(--accent); font-weight: 600; }
+    .num-pad { display: flex; gap: 8px; margin-top: 8px; }
+    .num-pad button { flex: 1; min-height: 44px; font-size: 18px; font-weight: 700; border-radius: 8px; border: 1px solid #cbd5e1; background: #f1f5f9; cursor: pointer; }
+    .topbar { position: sticky; top: 0; z-index: 20; background: var(--primary); color: #fff; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #e2e8f0; padding: 10px 14px; display: flex; gap: 8px; justify-content: space-between; z-index: 20; }
+    .q-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .q-pill { min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; }
+    .q-pill.done { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+    .q-pill.cur { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .hidden { display: none !important; }
+    .banner-warn { background: #fef3c7; color: #92400e; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+    #imgModal { position: fixed; inset: 0; background: rgba(15,23,42,.9); z-index: 99; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    #imgModal img { max-width: 96vw; max-height: 92vh; border-radius: 8px; touch-action: pinch-zoom; }
+    #qStem img { max-width: 100%; border-radius: 8px; cursor: zoom-in; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div><strong id="portalTitle">QZCore Phổ Thông</strong></div>
+    <div id="timerBox" aria-live="polite" style="font-variant-numeric: tabular-nums; font-weight:700; font-size:17px;">--:--</div>
+  </header>
+
+  <main class="container" role="main">
+    <div id="syncBanner" role="status" aria-live="polite" style="margin-bottom:8px; font-size:14px;"></div>
+    <div id="webviewWarn" class="banner-warn hidden">
+      Bạn đang mở trong trình duyệt nội bộ (Zalo/Messenger) hoặc thiết bị khóa IndexedDB. Hãy bấm dấu <strong>⋯</strong> và chọn <strong>Mở bằng Safari / Chrome</strong> để tránh mất bài khi làm bài.
+    </div>
+
+    <!-- MÀN HÌNH 1: ĐĂNG NHẬP PHÒNG THI -->
+    <section id="loginView" class="card" aria-label="Đăng nhập phòng thi">
+      <h2 style="margin-top:0;">Vào phòng kiểm tra</h2>
+      <div id="endpointSetupBox" class="hidden" style="margin-bottom:12px; padding:10px; background:#f1f5f9; border-radius:10px;">
+        <label for="inpEndpointUrl" style="font-size:13px; font-weight:600;">URL máy chủ GAS của trường / giáo viên:</label>
+        <div style="display:flex; gap:6px; margin-top:4px;">
+          <input id="inpEndpointUrl" class="field" style="margin-top:0;" placeholder="https://script.google.com/macros/s/.../exec">
+          <button id="btnConnectPortal" class="btn btn-outline" type="button">Kết nối</button>
+        </div>
+      </div>
+
+      <label for="inpLop">Lớp</label>
+      <select id="inpLop" class="field" aria-required="true">
+        <option value="">-- Đang tải danh sách lớp... --</option>
+      </select>
+      <input id="inpLopManual" class="field hidden" type="text" placeholder="Nhập tên lớp (VD: 11A1)">
+
+      <label for="inpMaHS" style="display:block; margin-top:12px;">Mã học sinh / SBD</label>
+      <input id="inpMaHS" class="field" type="text" autocomplete="username" placeholder="VD: HS001" aria-required="true">
+
+      <label for="inpHoTen" style="display:block; margin-top:12px;">Họ và tên (tự điền nếu có trong danh sách lớp)</label>
+      <input id="inpHoTen" class="field" type="text" placeholder="VD: Nguyễn Văn An">
+
+      <label for="inpStudentPin" style="display:block; margin-top:12px;">Ngày sinh (DDMM) hoặc Mã PIN cá nhân</label>
+      <input id="inpStudentPin" class="field" type="password" inputmode="numeric" placeholder="VD: 1508 (nếu giáo viên yêu cầu)">
+
+      <label for="inpRoomPin" style="display:block; margin-top:12px;">Mã PIN phòng thi (nếu có)</label>
+      <input id="inpRoomPin" class="field" type="text" inputmode="numeric" placeholder="Nhập mã PIN giáo viên cung cấp">
+
+      <div id="loginError" style="color:var(--err); font-size:14px; margin-top:10px;"></div>
+      <button id="btnStartExam" class="btn btn-primary" style="width:100%; margin-top:14px;">Bắt đầu làm bài</button>
+    </section>
+
+    <!-- MÀN HÌNH 2: LÀM BÀI 1 CÂU / MÀN HÌNH (MOBILE-FIRST) -->
+    <section id="examView" class="hidden" aria-label="Khu vực làm bài">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+          <span id="qCounter" style="font-weight:700; color:var(--primary);">Câu 1/1</span>
+          <span id="studentBadge" style="font-size:13px; color:#475569;"></span>
+          <span id="saveState" style="font-size:13px; color:var(--ok);">Đã lưu</span>
+        </div>
+        <div id="qPassage" class="hidden" style="background:#f1f5f9; padding:12px; border-radius:8px; margin-bottom:12px; line-height:1.5;"></div>
+        <div id="qStem" style="font-size:16px; line-height:1.55; margin-bottom:14px;"></div>
+        <div id="qAnswerArea"></div>
+      </div>
+
+      <div class="card">
+        <div style="font-size:13px; font-weight:600; color:#475569;">Danh sách câu hỏi (chạm để chuyển nhanh):</div>
+        <div id="qPills" class="q-pills"></div>
+      </div>
+
+      <nav class="bottom-nav" aria-label="Điều hướng câu hỏi">
+        <button id="btnPrev" class="btn btn-outline" type="button">◀ Trước</button>
+        <button id="btnRescueNow" class="btn btn-outline" type="button" title="Tạo mã QR / .tmsave cứu hộ">QR Cứu hộ</button>
+        <button id="btnSubmit" class="btn btn-ok" type="button">Nộp bài</button>
+        <button id="btnNext" class="btn btn-outline" type="button">Sau ▶</button>
+      </nav>
+    </section>
+
+    <!-- MÀN HÌNH 3: BIÊN NHẬN & CỨU HỘ QR / .TMSAVE -->
+    <section id="resultView" class="card hidden" aria-label="Kết quả và biên nhận">
+      <h2 id="resultHeading" style="margin-top:0; color:var(--ok);">Đã ghi nhận bài làm</h2>
+      <p id="receiptInfo" style="line-height:1.6;"></p>
+      <div id="rescueBox" class="hidden" style="margin-top:12px; padding:14px; background:#f8fafc; border:1px dashed #94a3b8; border-radius:10px;">
+        <strong>Mã QR Cứu hộ chuẩn QZQR1 (đưa giám thị quét khi mất mạng):</strong>
+        <div id="qrImageWrap" style="text-align:center; margin:12px 0;"></div>
+        <textarea id="rescueCodeText" class="field" rows="3" readonly style="font-family:monospace; font-size:12px;"></textarea>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button id="btnCopyQr" class="btn btn-outline" style="flex:1;" type="button">Sao chép mã</button>
+          <button id="btnDownloadTmsave" class="btn btn-primary" style="flex:1;" type="button">Tải tệp .tmsave</button>
+        </div>
+        <button id="btnRetrySubmit" class="btn btn-ok" style="width:100%; margin-top:8px;" type="button">Thử nộp lại lên máy chủ</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="imgModal" class="hidden" role="dialog" aria-label="Phóng to hình ảnh">
+    <img id="imgModalTarget" alt="Hình ảnh phóng to">
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
+  <script src="./js/shared_k12.js"></script>
+  <script src="./js/renderer.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/sync.js"></script>
+  <script src="./js/timer.js"></script>
+  <script src="./js/anticheat.js"></script>
+  <script>
+    window.EventBus = window.EventBus || (function () {
+      var listeners = {};
+      return {
+        on: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        emit: function (ev, data) { (listeners[ev] || []).forEach(function (fn) { try { fn(data); } catch (_) {} }); }
+      };
+    })();
+
+    (function () {
+      // 1. Kiểm tra thực tế IndexedDB & trình duyệt nội bộ Zalo/Messenger
+      var ua = navigator.userAgent || '';
+      var hasIdb = typeof ExamStorageModule !== 'undefined' && ExamStorageModule.isIndexedDbSupported();
+      if (/Zalo|FBAN|FBAV|Messenger/i.test(ua) || !hasIdb) {
+        document.getElementById('webviewWarn').classList.remove('hidden');
+      }
+
+      var state = {
+        attemptId: '',
+        sessionToken: '',
+        rescueToken: '',
+        examId: '',
+        maHocSinh: '',
+        hoTen: '',
+        lop: '',
+        studentSeed: '',
+        questions: [],
+        answers: {},
+        currentIdx: 0,
+        totalAwaySeconds: 0,
+        violationCount: 0,
+        submitted: false
+      };
+
+      // Phóng to ảnh khi chạm (Pinch-to-Zoom modal)
+      document.getElementById('imgModal').onclick = function () {
+        this.classList.add('hidden');
+      };
+
+      async function requestWakeLock() {
+        try {
+          if ('wakeLock' in navigator) await navigator.wakeLock.request('screen');
+        } catch (_) {}
+      }
+
+      function renderHtmlSafe(el, rawText) {
+        if (typeof Renderer !== 'undefined' && Renderer.formatMarkdown) {
+          el.innerHTML = Renderer.formatMarkdown(String(rawText || ''));
+          if (Renderer.renderMath) Renderer.renderMath(el);
+        } else {
+          el.innerText = String(rawText || '');
+        }
+        el.querySelectorAll('img').forEach(function (img) {
+          img.onclick = function () {
+            document.getElementById('imgModalTarget').src = img.src;
+            document.getElementById('imgModal').classList.remove('hidden');
+          };
+        });
+      }
+
+      // 2. Kết nối cổng thi & tải danh sách Lớp từ public_portalInfo
+      function loadPortalInfo() {
+        var ep = SyncModule.getEndpointUrl();
+        if (!ep && !(typeof google !== 'undefined' && google.script && google.script.run)) {
+          document.getElementById('endpointSetupBox').classList.remove('hidden');
+        } else if (ep) {
+          document.getElementById('inpEndpointUrl').value = ep;
+        }
+        SyncModule.call('public_portalInfo', {}).then(function (info) {
+          if (!info) return;
+          if (info.examTitle) document.getElementById('portalTitle').innerText = info.examTitle;
+          var sel = document.getElementById('inpLop');
+          sel.innerHTML = '<option value="">-- Chọn lớp --</option>';
+          var classes = (info.allowedClasses && info.allowedClasses.length) ? info.allowedClasses : (info.classes || []);
+          if (classes.length > 0) {
+            classes.forEach(function (c) {
+              var opt = document.createElement('option');
+              opt.value = c;
+              opt.textContent = c;
+              sel.appendChild(opt);
+            });
+            sel.classList.remove('hidden');
+            document.getElementById('inpLopManual').classList.add('hidden');
+          } else {
+            sel.classList.add('hidden');
+            document.getElementById('inpLopManual').classList.remove('hidden');
+          }
+        }).catch(function () {
+          document.getElementById('inpLop').classList.add('hidden');
+          document.getElementById('inpLopManual').classList.remove('hidden');
+        });
+      }
+
+      document.getElementById('btnConnectPortal').onclick = function () {
+        var url = document.getElementById('inpEndpointUrl').value.trim();
+        if (!url) return;
+        try { localStorage.setItem('tracnghiem_endpoint_url', url); } catch (_) {}
+        window.APP_CONFIG = { endpointUrl: url };
+        loadPortalInfo();
+      };
+
+      function isAnswered(q) {
+        var val = state.answers[q.id];
+        if (val === undefined || val === null || val === '') return false;
+        if (typeof val === 'object' && !Array.isArray(val)) {
+          if (val.origOptionIndex !== undefined) return true;
+          return Object.keys(val).some(function (k) { return val[k] !== null && val[k] !== undefined; });
+        }
+        return true;
+      }
+
+      function renderPills() {
+        var box = document.getElementById('qPills');
+        box.innerHTML = '';
+        state.questions.forEach(function (q, idx) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'q-pill' + (idx === state.currentIdx ? ' cur' : (isAnswered(q) ? ' done' : ''));
+          b.innerText = String(idx + 1);
+          b.onclick = function () { state.currentIdx = idx; renderQuestion(); };
+          box.appendChild(b);
+        });
+      }
+
+      function renderQuestion() {
+        var q = state.questions[state.currentIdx];
+        if (!q) return;
+        document.getElementById('qCounter').innerText = 'Câu ' + (state.currentIdx + 1) + '/' + state.questions.length;
+        var pBox = document.getElementById('qPassage');
+        if (q.passage) {
+          renderHtmlSafe(pBox, q.passage);
+          pBox.classList.remove('hidden');
+        } else {
+          pBox.classList.add('hidden');
+        }
+        renderHtmlSafe(document.getElementById('qStem'), q.stem || q.question || '');
+        var area = document.getElementById('qAnswerArea');
+        area.innerHTML = '';
+
+        if (q.type === 'mcq_single') {
+          var curVal = state.answers[q.id];
+          var curDispIdx = (curVal && typeof curVal === 'object' && curVal.origOptionIndex !== undefined && Array.isArray(q.origOptionIndices))
+            ? q.origOptionIndices.indexOf(curVal.origOptionIndex)
+            : curVal;
+
+          (q.options || []).forEach(function (opt, idx) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'opt-btn' + (curDispIdx === idx ? ' selected' : '');
+            var lbl = document.createElement('span');
+            renderHtmlSafe(lbl, '**' + String.fromCharCode(65 + idx) + '.** ' + opt);
+            btn.appendChild(lbl);
+            btn.onclick = function () {
+              // Lưu theo origOptionIndex nếu có hoán vị chuẩn SPEC v1.2
+              if (Array.isArray(q.origOptionIndices) && q.origOptionIndices[idx] !== undefined) {
+                state.answers[q.id] = { origOptionIndex: q.origOptionIndices[idx], displayIndex: idx };
+              } else {
+                state.answers[q.id] = idx;
+              }
+              triggerAutosave();
+              renderQuestion();
+            };
+            area.appendChild(btn);
+          });
+        } else if (q.type === 'true_false_group') {
+          var cur = (state.answers[q.id] && typeof state.answers[q.id] === 'object' && !Array.isArray(state.answers[q.id]))
+            ? state.answers[q.id]
+            : {};
+          (q.statements || []).forEach(function (st, idx) {
+            var sid = st.id || ['a', 'b', 'c', 'd'][idx];
+            var row = document.createElement('div');
+            row.className = 'tf-row';
+            var txt = document.createElement('div');
+            renderHtmlSafe(txt, '**' + sid + ')** ' + (st.text || st));
+            row.appendChild(txt);
+            var act = document.createElement('div');
+            act.className = 'tf-actions';
+            var bT = document.createElement('button');
+            bT.type = 'button';
+            bT.innerText = 'Đúng';
+            if (cur[sid] === true) bT.className = 'active-t';
+            bT.onclick = function () { cur[sid] = true; state.answers[q.id] = cur; triggerAutosave(); renderQuestion(); };
+            var bF = document.createElement('button');
+            bF.type = 'button';
+            bF.innerText = 'Sai';
+            if (cur[sid] === false) bF.className = 'active-f';
+            bF.onclick = function () { cur[sid] = false; state.answers[q.id] = cur; triggerAutosave(); renderQuestion(); };
+            act.appendChild(bT);
+            act.appendChild(bF);
+            row.appendChild(act);
+            area.appendChild(row);
+          });
+        } else {
+          var inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'field';
+          inp.inputMode = 'decimal';
+          inp.placeholder = 'Nhập đáp số (VD: -2,5 hoặc 3/4)';
+          inp.value = state.answers[q.id] || '';
+          var warn = document.createElement('div');
+          warn.style.cssText = 'font-size:12px; color:#b45309; margin-top:6px;';
+          function checkThousandTrap(val) {
+            warn.innerText = /^\d{1,3}\.\d{3}$/.test(String(val).trim())
+              ? 'Lưu ý: Dấu chấm (.) được hiểu là dấu thập phân, không dùng để tách hàng nghìn.'
+              : '';
+          }
+          checkThousandTrap(inp.value);
+          inp.oninput = function () {
+            state.answers[q.id] = inp.value;
+            checkThousandTrap(inp.value);
+            triggerAutosave();
+            renderPills();
+          };
+          area.appendChild(inp);
+
+          var pad = document.createElement('div');
+          pad.className = 'num-pad';
+          ['-', ',', '/', '⌫'].forEach(function (sym) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.innerText = sym;
+            b.onclick = function () {
+              inp.value = sym === '⌫' ? inp.value.slice(0, -1) : (inp.value + sym);
+              inp.dispatchEvent(new Event('input'));
+            };
+            pad.appendChild(b);
+          });
+          area.appendChild(pad);
+          area.appendChild(warn);
+        }
+        renderPills();
+      }
+
+      var saveTimer = null;
+      function saveLocalVault() {
+        if (typeof ExamStorageModule !== 'undefined' && state.examId && state.maHocSinh) {
+          ExamStorageModule.saveSession({
+            examId: state.examId,
+            attemptId: state.attemptId,
+            student: { maHocSinh: state.maHocSinh, mssv: state.maHocSinh, hoTen: state.hoTen, lop: state.lop },
+            rescueToken: state.rescueToken,
+            studentSeed: state.studentSeed,
+            answers: state.answers,
+            totalAwaySeconds: state.totalAwaySeconds
+          }).catch(function () {});
+        }
+      }
+
+      function triggerAutosave() {
+        saveLocalVault();
+        document.getElementById('saveState').innerText = 'Đang lưu...';
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(function () {
+          if (!state.attemptId) return;
+          SyncModule.call('exam_autosave', {
+            attemptId: state.attemptId,
+            examId: state.examId,
+            sessionToken: state.sessionToken,
+            answers: state.answers
+          }, { background: true }).then(function () {
+            document.getElementById('saveState').innerText = 'Đã lưu nháp';
+          }).catch(function () {
+            document.getElementById('saveState').innerText = 'Lưu cục bộ (Offline)';
+          });
+        }, 600);
+      }
+
+      function showRescuePanel(reasonText) {
+        document.getElementById('resultView').classList.remove('hidden');
+        document.getElementById('rescueBox').classList.remove('hidden');
+        document.getElementById('resultHeading').innerText = 'Chế độ Cứu hộ bài làm';
+        document.getElementById('receiptInfo').innerText = reasonText || 'Không thể kết nối máy chủ. Hãy đưa Mã QR dưới đây cho Giám thị quét hoặc tải tệp .tmsave.';
+
+        var qrStr = '';
+        if (typeof SharedK12 !== 'undefined' && SharedK12.encodeCompactQrRescue) {
+          qrStr = SharedK12.encodeCompactQrRescue({
+            attemptId: state.attemptId,
+            examId: state.examId,
+            maHocSinh: state.maHocSinh,
+            hoTen: state.hoTen,
+            lop: state.lop,
+            studentSeed: state.studentSeed,
+            submitTimeIso: new Date().toISOString(),
+            totalAwaySeconds: state.totalAwaySeconds,
+            answers: state.answers
+          }, state.rescueToken || undefined);
+        } else {
+          qrStr = JSON.stringify({ attemptId: state.attemptId, examId: state.examId, maHocSinh: state.maHocSinh, rescueToken: state.rescueToken, answers: state.answers });
+        }
+        document.getElementById('rescueCodeText').value = qrStr;
+        var qrWrap = document.getElementById('qrImageWrap');
+        qrWrap.innerHTML = '';
+        var img = document.createElement('img');
+        img.alt = 'Mã QR cứu hộ';
+        img.style.cssText = 'width:220px; height:220px; border:1px solid #cbd5e1; border-radius:8px; background:#fff;';
+        img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(qrStr);
+        img.onerror = function () { qrWrap.innerText = '(Thiết bị đang Offline — hãy dùng nút Sao chép mã hoặc Tải tệp .tmsave bên dưới)'; };
+        qrWrap.appendChild(img);
+      }
+
+      function submitExamNow(isAutoTimeout) {
+        if (state.submitted) return;
+        var jitterMs = isAutoTimeout ? (1000 + Math.floor(Math.random() * 24000)) : 0; // AUTO_TIMEOUT Jitter 1-25s (SPEC v1.2)
+        if (isAutoTimeout) {
+          document.getElementById('saveState').innerText = 'Hết giờ! Đang nộp tự động sau ' + Math.round(jitterMs / 1000) + 's...';
+        }
+        setTimeout(function () {
+          SyncModule.call('exam_submit', {
+            attemptId: state.attemptId,
+            sessionToken: state.sessionToken,
+            answers: state.answers,
+            totalAwaySeconds: state.totalAwaySeconds
+          }).then(function (res) {
+            state.submitted = true;
+            if (typeof TimerModule !== 'undefined') TimerModule.stop();
+            if (typeof AntiCheatModule !== 'undefined') AntiCheatModule.destroy();
+            document.getElementById('examView').classList.add('hidden');
+            document.getElementById('resultView').classList.remove('hidden');
+            document.getElementById('rescueBox').classList.add('hidden');
+            document.getElementById('resultHeading').innerText = 'Đã nộp bài thành công!';
+            document.getElementById('receiptInfo').innerText =
+              'Học sinh: ' + state.hoTen + ' (' + state.maHocSinh + ' - Lớp ' + state.lop + ')\n' +
+              'Điểm trắc nghiệm: ' + (res.diemTN !== undefined ? res.diemTN : res.tongDiem) +
+              ' | Tổng điểm: ' + (res.tongDiem !== undefined ? res.tongDiem : 'Đang chờ chấm Tự luận') + '\n' +
+              'Mã toàn vẹn TT 89: ' + (res.maToanVen || 'QZ89');
+          }).catch(function (err) {
+            document.getElementById('examView').classList.add('hidden');
+            showRescuePanel('Không gửi được bài lên máy chủ (' + (err.message || 'Mất mạng') + '). Hãy đưa Mã QR hoặc tệp .tmsave cho Giám thị!');
+          });
+        }, jitterMs);
+      }
+
+      document.getElementById('btnPrev').onclick = function () {
+        if (state.currentIdx > 0) { state.currentIdx--; renderQuestion(); }
+      };
+      document.getElementById('btnNext').onclick = function () {
+        if (state.currentIdx < state.questions.length - 1) { state.currentIdx++; renderQuestion(); }
+      };
+      document.getElementById('btnRescueNow').onclick = function () {
+        showRescuePanel('Mã QR Cứu hộ dự phòng (bạn vẫn có thể tiếp tục làm bài hoặc nộp trực tuyến).');
+      };
+      document.getElementById('btnCopyQr').onclick = function () {
+        var el = document.getElementById('rescueCodeText');
+        el.select();
+        try { navigator.clipboard.writeText(el.value); alert('Đã sao chép chuỗi QR cứu hộ!'); } catch (_) {}
+      };
+      document.getElementById('btnDownloadTmsave').onclick = function () {
+        if (typeof ExamStorageModule !== 'undefined' && ExamStorageModule.downloadRescueFile) {
+          ExamStorageModule.downloadRescueFile({
+            examId: state.examId,
+            attemptId: state.attemptId,
+            student: { maHocSinh: state.maHocSinh, mssv: state.maHocSinh, hoTen: state.hoTen, lop: state.lop },
+            rescueToken: state.rescueToken,
+            studentSeed: state.studentSeed,
+            answers: state.answers,
+            totalAwaySeconds: state.totalAwaySeconds
+          }, 'STUDENT_OFFLINE_RESCUE');
+        }
+      };
+      document.getElementById('btnRetrySubmit').onclick = function () {
+        submitExamNow(false);
+      };
+      document.getElementById('btnSubmit').onclick = function () {
+        if (!confirm('Bạn chắc chắn muốn nộp bài ngay bây giờ?')) return;
+        submitExamNow(false);
+      };
+
+      document.getElementById('btnStartExam').onclick = function () {
+        requestWakeLock();
+        document.getElementById('loginError').innerText = '';
+        var selLop = document.getElementById('inpLop');
+        var lop = !selLop.classList.contains('hidden') ? selLop.value : document.getElementById('inpLopManual').value.trim();
+        var maHS = document.getElementById('inpMaHS').value.trim();
+        var hoTen = document.getElementById('inpHoTen').value.trim();
+        var studentPin = document.getElementById('inpStudentPin').value.trim();
+        var roomPin = document.getElementById('inpRoomPin').value.trim();
+        if (!lop || !maHS) {
+          document.getElementById('loginError').innerText = 'Vui lòng chọn/nhập Lớp và Mã học sinh.';
+          return;
+        }
+        SyncModule.call('exam_start', {
+          lop: lop, maHocSinh: maHS, hoTen: hoTen, studentPin: studentPin, roomPin: roomPin,
+          isMobilePhone: window.innerWidth < 768, viewportWidth: window.innerWidth
+        }).then(function (res) {
+          state.attemptId = res.attemptId;
+          state.sessionToken = res.sessionToken;
+          state.rescueToken = res.rescueToken || '';
+          state.examId = res.examId;
+          state.maHocSinh = res.maHocSinh;
+          state.hoTen = res.hoTen || hoTen;
+          state.lop = res.lop || lop;
+          state.studentSeed = res.studentSeed;
+          state.questions = (res.exam && res.exam.questions) || [];
+          state.answers = res.savedAnswers || {};
+
+          document.getElementById('studentBadge').innerText = state.hoTen + ' (' + state.lop + ')';
+          document.getElementById('loginView').classList.add('hidden');
+          document.getElementById('examView').classList.remove('hidden');
+          renderQuestion();
+          saveLocalVault();
+
+          // Khởi động đồng hồ đếm ngược
+          if (typeof TimerModule !== 'undefined') {
+            var remSec = Number(res.remainingSeconds || res.durationSeconds || 2700);
+            var deadlineMs = res.deadlineIso ? Date.parse(res.deadlineIso) : (Date.now() + remSec * 1000);
+            TimerModule.start(deadlineMs, function (secLeft) {
+              var m = Math.floor(secLeft / 60), s = secLeft % 60;
+              document.getElementById('timerBox').innerText = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+            }, function () {
+              submitExamNow(true);
+            });
+          }
+
+          // Khởi động AntiCheat thông minh
+          if (typeof AntiCheatModule !== 'undefined') {
+            AntiCheatModule.init({
+              graceBlurMs: 5000,
+              onViolation: function (ev) {
+                state.violationCount++;
+                state.totalAwaySeconds += Number(ev && ev.awaySeconds || 0);
+                SyncModule.call('exam_logViolation', {
+                  attemptId: state.attemptId,
+                  sessionToken: state.sessionToken,
+                  eventId: ev && ev.eventId,
+                  awaySeconds: ev && ev.awaySeconds || 0,
+                  counted: ev && ev.counted !== false
+                }, { background: true }).catch(function () {});
+              }
+            });
+          }
+        }).catch(function (err) {
+          document.getElementById('loginError').innerText = err.message || 'Không thể vào phòng thi.';
+        });
+      };
+
+      loadPortalInfo();
+    })();
+  </script>
+</body>
+</html>
