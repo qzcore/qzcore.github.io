@@ -845,10 +845,13 @@
 
         if (opts.durationSeconds && opts.durationSeconds > 0 && typeof TimerModule !== 'undefined') {
           var deadlineMs = opts.deadlineIso ? Date.parse(opts.deadlineIso) : (Date.now() + opts.durationSeconds * 1000);
-          TimerModule.start(deadlineMs, function (secLeft) {
-            var m = Math.floor(secLeft / 60), s = secLeft % 60;
+          var updateTimerText = function (secLeft) {
+            var safeSec = Math.max(0, Number(secLeft) || 0);
+            var m = Math.floor(safeSec / 60), s = safeSec % 60;
             document.getElementById('timerBox').innerText = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-          }, function () {
+          };
+          updateTimerText(Math.max(0, Math.round((deadlineMs - Date.now()) / 1000)));
+          TimerModule.start(opts.durationSeconds, deadlineMs, updateTimerText, function () {
             submitCurrentSession(true);
           });
         } else {
