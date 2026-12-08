@@ -1,0 +1,9 @@
+{
+  "systemStatus": "ONLINE",
+  "activeVolume": "VOL_2026_01",
+  "masterSheetName": "HeThong_QuanTri_Vol01_2026",
+  "owner": "tmtuong@gmail.com",
+  "webhookUrl": "https://script.google.com/macros/s/AKfycbw0nPU3VHxCEbqR2VjouqXLnW-UgH_n2rG9VTXRAWDldjCaaQDmV3bbbApxy5178fPOjw/exec",
+  "updatedAt": "2026-12-08T20:32:00+07:00",
+  "notes": "Master Registry endpoint dung chung cho GVPT (QZCore Pho Thong) va GVDH (Trac Nghiem Core)."
+}
