@@ -929,6 +929,7 @@
       }
 
       function isQuestionAnswered(q) {
+        if (q.type === 'essay' && state.mode === 'exam') return true; // Tự luận làm ra giấy không tính bỏ trống trên máy
         var v = state.answers[q.id];
         if (v === undefined || v === null || v === '') return false;
         if (q.type === 'true_false_group' && typeof v === 'object') {
@@ -1097,23 +1098,28 @@
             area.appendChild(row);
           });
         } else if (q.type === 'essay') {
+          var scoreBadge = q.maxScore ? (' (' + q.maxScore + ' điểm)') : '';
           var note = document.createElement('div');
           note.className = 'banner-warn';
-          note.innerHTML = state.mode === 'exam'
-            ? '<strong>📝 Câu hỏi Tự luận:</strong> Em trình bày lời giải chi tiết ra <b>giấy thi</b> theo hướng dẫn của giám thị (có thể ghi chú tóm tắt vào ô bên dưới nếu cần).'
-            : '<strong>📝 Câu hỏi Tự luận:</strong> Em nhập lời giải chi tiết vào ô bên dưới hoặc làm ra vở rồi đối chiếu với hướng dẫn chấm sau khi nộp.';
-          area.appendChild(note);
-          var ta = document.createElement('textarea');
-          ta.className = 'field';
-          ta.rows = 5;
-          ta.placeholder = 'Nhập bài làm tự luận (tùy chọn nếu làm ra giấy)...';
-          ta.value = state.answers[q.id] || '';
-          ta.oninput = function () {
-            state.answers[q.id] = ta.value;
-            triggerAutosave();
-            renderPills();
-          };
-          area.appendChild(ta);
+          if (state.mode === 'exam') {
+            note.innerHTML = '<strong>📝 Phần Tự luận' + escHtml(scoreBadge) + ' — Làm ra giấy:</strong><br>' +
+              'Em trình bày lời giải chi tiết câu này ra <b>giấy kiểm tra</b> và nộp lại cho thầy/cô cuối giờ (không cần nhập trên máy).';
+            area.appendChild(note);
+          } else {
+            note.innerHTML = '<strong>📝 Câu hỏi Tự luận' + escHtml(scoreBadge) + ':</strong> Em làm ra vở hoặc ghi tóm tắt vào ô bên dưới để tự đối chiếu hướng dẫn chấm sau khi nộp.';
+            area.appendChild(note);
+            var ta = document.createElement('textarea');
+            ta.className = 'field';
+            ta.rows = 4;
+            ta.placeholder = 'Ghi chú / lời giải tự luận (tùy chọn)...';
+            ta.value = state.answers[q.id] || '';
+            ta.oninput = function () {
+              state.answers[q.id] = ta.value;
+              triggerAutosave();
+              renderPills();
+            };
+            area.appendChild(ta);
+          }
         } else {
           var inp = document.createElement('input');
           inp.type = 'text';
@@ -1385,13 +1391,17 @@
             document.getElementById('btnBackToPortal').classList.add('hidden');
             document.getElementById('btnFinishExam').classList.remove('hidden');
             document.getElementById('resultScoreBox').classList.remove('hidden');
-            var shownScore = res.tongDiem !== undefined ? res.tongDiem : (res.diemTN !== undefined ? res.diemTN : '--');
-            document.getElementById('resultScoreVal').innerText = String(shownScore).replace('.', ',');
+            var hasEssayQ = state.questions.some(function (q) { return q.type === 'essay'; });
+            var tnScore = res.diemTN !== undefined ? res.diemTN : res.tongDiem;
+            var shownScore = hasEssayQ ? tnScore : (res.tongDiem !== undefined ? res.tongDiem : tnScore);
+            document.getElementById('resultScoreVal').innerText = String(shownScore !== undefined ? shownScore : '--').replace('.', ',');
             document.getElementById('resultHeading').innerText = '✅ Đã nộp bài kiểm tra thành công!';
             document.getElementById('receiptInfo').innerText =
               'Học sinh: ' + state.hoTen + ' (' + state.maHocSinh + ' — Lớp ' + state.lop + ')\n' +
-              'Điểm trắc nghiệm: ' + (res.diemTN !== undefined ? res.diemTN : res.tongDiem) +
-              ' | Tổng điểm: ' + (res.tongDiem !== undefined ? res.tongDiem : 'Đang chờ chấm Tự luận') + '\n' +
+              'Điểm trắc nghiệm: ' + (tnScore !== undefined ? tnScore : '--') +
+              (hasEssayQ
+                ? '\nPhần Tự luận: Đang chờ thầy/cô chấm bài giấy'
+                : (' | Tổng điểm: ' + (res.tongDiem !== undefined ? res.tongDiem : '--'))) + '\n' +
               'Mã toàn vẹn TT 89: ' + (res.maToanVen || 'QZ89');
           }).catch(function (err) {
             state.submitting = false;
