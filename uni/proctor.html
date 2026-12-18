@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QZCore Đại học — Giám thị Di động</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+    .topbar { background: #0f172a; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+    .container { max-width: 780px; margin: 0 auto; padding: 14px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .field { width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 6px; font-size: 15px; }
+    .btn { min-height: 40px; padding: 8px 14px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-warn { background: #d97706; color: #fff; }
+    .btn-ok { background: #15803d; color: #fff; }
+    .btn-outline { background: #fff; border: 1px solid #cbd5e1; color: #0f172a; }
+    .hidden { display: none !important; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f1f5f9; gap: 8px; flex-wrap: wrap; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    video { width: 100%; max-height: 260px; border-radius: 10px; background: #000; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <strong>Giám thị Di động (Proctor)</strong>
+    <span id="proctorStatus" style="font-size:13px; color:#93c5fd;">Chưa đăng nhập</span>
+  </header>
+
+  <main class="container">
+    <section id="authCard" class="card">
+      <h3 style="margin-top:0;">Xác thực Giám thị (TTL 2 giờ)</h3>
+      <label for="inpEndpoint">URL máy chủ GAS (/exec) hoặc Home Server (https://thi.tenmien.vn)</label>
+      <input id="inpEndpoint" class="field" type="url" placeholder="https://thi.tenmien.vn hoặc https://script.google.com/macros/s/.../exec">
+      <label for="inpSecret" style="display:block; margin-top:10px;">Mã quản trị (`adminSecret`) hoặc Mã phiên Giám thị (`PRC_...`)</label>
+      <input id="inpSecret" class="field" type="password" placeholder="Nhập mã xác thực ca thi">
+      <div id="authErr" style="color:#b91c1c; font-size:14px; margin-top:8px;"></div>
+      <button id="btnConnect" class="btn btn-primary" style="width:100%; margin-top:12px;">Kết nối phòng thi</button>
+    </section>
+
+    <section id="boardCard" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3 style="margin:0;">Thí sinh đang thi</h3>
+        <button id="btnRefresh" class="btn btn-primary">Làm mới</button>
+      </div>
+      <div id="liveList" style="margin-top:10px;"></div>
+    </section>
+
+    <section id="qrCard" class="card hidden">
+      <h3 style="margin-top:0;">Quét QR Cứu hộ (`QZQR1...`)</h3>
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button id="btnStartCam" class="btn btn-ok" style="flex:1;">Mở Camera quét QR</button>
+        <button id="btnStopCam" class="btn btn-outline hidden">Tắt Camera</button>
+      </div>
+      <video id="qrVideo" class="hidden" playsinline autoplay muted></video>
+      <canvas id="qrScanCanvas" class="hidden"></canvas>
+      <div id="camNote" style="font-size:13px; color:#475569; margin-bottom:8px;"></div>
+      <textarea id="inpQrPayload" class="field" rows="3" placeholder="Chuỗi QZQR1... sẽ tự điền khi quét Camera (hoặc dán trực tiếp từ máy sinh viên)"></textarea>
+      <button id="btnImportQr" class="btn btn-warn" style="width:100%; margin-top:10px;">Xác thực rescueToken & Thu bài lên máy chủ</button>
+      <div id="qrResult" style="margin-top:10px; font-size:14px; line-height:1.5;"></div>
+    </section>
+  </main>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script src="./js/shared_k12.js"></script>
+  <script src="./js/sync.js"></script>
+  <script>
+    (function () {
+      var authToken = '';
+      var authMode = 'adminSecret';
+      var serverBaseUrl = '';
+      var urlModeHint = ''; // 'self' | 'gas' | ''
+      var proctorWs = null;
+      var wsReconnectTimer = null;
+      var pollTimer = null;
+      var liveRefreshDebounce = null;
+      var camStream = null;
+      var scanLoop = null;
+
+      function escHtml(s) {
+        return String(s === null || s === undefined ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function normalizeEndpointInput(raw) {
+        var s = String(raw || '').trim().replace(/\/+$/, '');
+        if (!s) return { apiUrl: '', base: '' };
+        var isGasOrRelay = (
+          s.indexOf('script.google.com') !== -1 ||
+          /\/exec$/i.test(s) ||
+          /\.workers\.dev(\/|$)/i.test(s) ||
+          (urlModeHint === 'gas' && !/\/api$/i.test(s))
+        );
+        if (isGasOrRelay) {
+          return { apiUrl: s, base: '' };
+        }
+        var base = s.replace(/\/api$/i, '');
+        return { apiUrl: base + '/api', base: base };
+      }
+
+      try {
+        var qs = new URLSearchParams(window.location.search);
+        var urlS = qs.get('s');
+        var urlG = qs.get('g');
+        var urlEndpoint = qs.get('endpoint');
+        if (urlS) urlModeHint = 'self';
+        else if (urlG || urlEndpoint) urlModeHint = 'gas';
+        var urlEp = urlS
+          || (urlG ? ('https://script.google.com/macros/s/' + encodeURIComponent(urlG.trim()) + '/exec') : '')
+          || urlEndpoint
+          || localStorage.getItem('tracnghiem_endpoint_url')
+          || '';
+        if (urlEp) document.getElementById('inpEndpoint').value = urlEp;
+      } catch (_) {}
+
+      function authPayload(extra) {
+        var obj = Object.assign({}, extra || {});
+        if (authMode === 'proctorSessionToken') obj.proctorSessionToken = authToken;
+        else obj.adminSecret = authToken;
+        return obj;
+      }
+
+      function scheduleLiveRefresh() {
+        if (liveRefreshDebounce) clearTimeout(liveRefreshDebounce);
+        liveRefreshDebounce = setTimeout(function () { loadLive(); }, 250);
+      }
+
+      function startHttpPolling() {
+        if (pollTimer) return;
+        pollTimer = setInterval(function () { loadLive(); }, 15000);
+      }
+
+      function stopHttpPolling() {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }
+
+      function connectProctorWs() {
+        if (!serverBaseUrl || !authToken || typeof WebSocket === 'undefined') return;
+        if (proctorWs && (proctorWs.readyState === 0 || proctorWs.readyState === 1)) return;
+        try {
+          var wsUrl = serverBaseUrl.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:') +
+            '/ws/proctor?token=' + encodeURIComponent(authToken);
+          proctorWs = new WebSocket(wsUrl);
+          proctorWs.onopen = function () {
+            stopHttpPolling();
+            document.getElementById('proctorStatus').innerText = '🟢 Trực tiếp WebSocket';
+            document.getElementById('proctorStatus').style.color = '#86efac';
+          };
+          proctorWs.onmessage = function (ev) {
+            try {
+              var msg = JSON.parse(String(ev.data || '{}'));
+              if (msg && msg.type && msg.type !== 'CONNECTED' && msg.type !== 'PONG') {
+                scheduleLiveRefresh();
+              }
+            } catch (_) {}
+          };
+          proctorWs.onclose = function () {
+            proctorWs = null;
+            document.getElementById('proctorStatus').innerText = '🟡 Polling HTTP (đang nối lại WS...)';
+            document.getElementById('proctorStatus').style.color = '#fde047';
+            startHttpPolling();
+            if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+            wsReconnectTimer = setTimeout(connectProctorWs, 5000);
+          };
+          proctorWs.onerror = function () {
+            try { if (proctorWs) proctorWs.close(); } catch (_) {}
+          };
+        } catch (_) {
+          startHttpPolling();
+        }
+      }
+
+      document.getElementById('btnConnect').onclick = function () {
+        var rawEp = document.getElementById('inpEndpoint').value.trim();
+        var rawSecret = document.getElementById('inpSecret').value.trim();
+        document.getElementById('authErr').innerText = '';
+        if (!rawEp || !rawSecret) {
+          document.getElementById('authErr').innerText = 'Vui lòng nhập đủ URL máy chủ và Mã xác thực.';
+          return;
+        }
+        var norm = normalizeEndpointInput(rawEp);
+        serverBaseUrl = norm.base;
+        window.APP_CONFIG = { endpointUrl: norm.apiUrl, serverBaseUrl: norm.base };
+        try {
+          localStorage.setItem('tracnghiem_endpoint_url', norm.apiUrl);
+          if (norm.base) localStorage.setItem('tracnghiem_server_base_url', norm.base);
+        } catch (_) {}
+
+        function enterBoard(mode, tok, label) {
+          authMode = mode;
+          authToken = tok;
+          document.getElementById('authCard').classList.add('hidden');
+          document.getElementById('boardCard').classList.remove('hidden');
+          document.getElementById('qrCard').classList.remove('hidden');
+          document.getElementById('proctorStatus').innerText = label;
+          loadLive();
+          if (serverBaseUrl) {
+            connectProctorWs();
+          }
+        }
+
+        if (rawSecret.indexOf('PRC_') === 0) {
+          enterBoard('proctorSessionToken', rawSecret, 'Phiên Giám thị (PRC)');
+        } else {
+          // Tự đổi adminSecret lấy proctorSessionToken TTL 2h (không giữ adminSecret lâu trên điện thoại)
+          SyncModule.call('admin_issueProctorToken', { adminSecret: rawSecret }).then(function (res) {
+            if (res && res.proctorSessionToken) {
+              enterBoard('proctorSessionToken', res.proctorSessionToken, 'Phiên Giám thị (TTL 2h)');
+            } else {
+              enterBoard('adminSecret', rawSecret, 'Đang trực ca');
+            }
+          }).catch(function (err) {
+            document.getElementById('authErr').innerText = err.message || 'Xác thực thất bại.';
+          });
+        }
+      };
+
+      function loadLive() {
+        SyncModule.call('admin_getLiveAttempts', authPayload()).then(function (res) {
+          var box = document.getElementById('liveList');
+          box.innerHTML = '';
+          var list = (res && res.attempts) || [];
+          if (!list.length) {
+            box.innerHTML = '<div style="color:#64748b; padding:8px 0;">Chưa có thí sinh nào trong ca thi.</div>';
+            return;
+          }
+          list.forEach(function (a) {
+            var div = document.createElement('div');
+            div.className = 'row';
+            var stuCode = a.mssv || a.maHocSinh || '';
+            var stuClass = a.lopHocPhan || a.lop || '';
+            var info = document.createElement('div');
+            info.innerHTML = '<strong>' + escHtml(stuCode) + '</strong> — ' + escHtml(a.hoTen || '') + ' (' + escHtml(stuClass) + ')' +
+              '<div style="font-size:12px; color:#475569;">Trạng thái: ' + escHtml(a.trangThai || a.status || '') + ' | Tiến độ: ' + escHtml(a.progress || '0') +
+              ' | Vi phạm: ' + escHtml(a.violationCount || 0) + ' | Vắng: ' + escHtml(a.totalAwaySeconds || 0) + 's</div>';
+            div.appendChild(info);
+
+            var actions = document.createElement('div');
+            actions.style.cssText = 'display:flex; gap:6px;';
+            var bUnlock = document.createElement('button');
+            bUnlock.className = 'btn btn-warn';
+            bUnlock.innerText = 'Mở khóa máy';
+            bUnlock.onclick = function () {
+              SyncModule.call('admin_unlockSession', authPayload({ attemptId: a.attemptId })).then(loadLive);
+            };
+            var bExtend = document.createElement('button');
+            bExtend.className = 'btn btn-outline';
+            bExtend.innerText = '+5 phút';
+            bExtend.onclick = function () {
+              SyncModule.call('admin_extendTime', authPayload({ attemptId: a.attemptId, extraMinutes: 5 })).then(function () {
+                alert('Đã cộng thêm 5 phút cho ' + a.maHocSinh);
+                loadLive();
+              });
+            };
+            actions.appendChild(bUnlock);
+            actions.appendChild(bExtend);
+            div.appendChild(actions);
+            box.appendChild(div);
+          });
+        }).catch(function (e) {
+          document.getElementById('liveList').innerText = 'Lỗi tải danh sách: ' + (e.message || e);
+        });
+      }
+
+      document.getElementById('btnRefresh').onclick = loadLive;
+
+      function stopCamera() {
+        if (scanLoop) { clearInterval(scanLoop); scanLoop = null; }
+        if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
+        document.getElementById('qrVideo').classList.add('hidden');
+        document.getElementById('btnStopCam').classList.add('hidden');
+      }
+
+      document.getElementById('btnStopCam').onclick = stopCamera;
+      document.getElementById('btnStartCam').onclick = async function () {
+        var note = document.getElementById('camNote');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          note.innerText = 'Trình duyệt không hỗ trợ Camera. Hãy dán chuỗi QZQR1... vào ô bên dưới.';
+          return;
+        }
+        try {
+          stopCamera();
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+          var vid = document.getElementById('qrVideo');
+          vid.srcObject = camStream;
+          vid.classList.remove('hidden');
+          try { await vid.play(); } catch (_) {}
+          document.getElementById('btnStopCam').classList.remove('hidden');
+
+          function onQrDetected(rawValue) {
+            document.getElementById('inpQrPayload').value = rawValue;
+            note.innerText = '✅ Đã đọc được Mã QR! Kiểm tra rồi bấm "Xác thực rescueToken & Thu bài lên máy chủ".';
+            try { if (navigator.vibrate) navigator.vibrate(120); } catch (_) {}
+            stopCamera();
+          }
+
+          if ('BarcodeDetector' in window) {
+            var detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            note.innerText = '📷 Đưa Camera vào Mã QR trên màn hình sinh viên (chế độ BarcodeDetector)...';
+            scanLoop = setInterval(async function () {
+              try {
+                if (vid.readyState < 2) return;
+                var codes = await detector.detect(vid);
+                if (codes && codes.length > 0 && codes[0].rawValue) {
+                  onQrDetected(codes[0].rawValue);
+                }
+              } catch (_) {}
+            }, 320);
+          } else if (typeof window.jsQR === 'function') {
+            var canvas = document.getElementById('qrScanCanvas');
+            var ctx = canvas.getContext('2d', { willReadFrequently: true });
+            note.innerText = '📷 Đưa Camera vào Mã QR trên màn hình sinh viên (tương thích iPhone Safari / iOS Chrome)...';
+            scanLoop = setInterval(function () {
+              try {
+                if (vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return;
+                var scale = Math.min(1, 720 / Math.max(vid.videoWidth, vid.videoHeight));
+                canvas.width = Math.max(1, Math.round(vid.videoWidth * scale));
+                canvas.height = Math.max(1, Math.round(vid.videoHeight * scale));
+                ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+                var imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                var code = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'attemptBoth' });
+                if (code && code.data) {
+                  onQrDetected(code.data);
+                }
+              } catch (_) {}
+            }, 260);
+          } else {
+            note.innerText = 'Camera đã mở nhưng chưa tải được bộ giải mã QR — hãy dùng ứng dụng Camera hệ thống quét sao chép rồi dán vào ô bên dưới.';
+          }
+        } catch (err) {
+          note.innerText = 'Không mở được Camera: ' + (err.message || err);
+        }
+      };
+
+      document.getElementById('btnImportQr').onclick = function () {
+        var qr = document.getElementById('inpQrPayload').value.trim();
+        if (!qr) return;
+        SyncModule.call('admin_importRescueBatch', authPayload({ items: [{ qrCodeString: qr }] }))
+          .then(function (res) {
+            var list = (res && res.results) || [];
+            var first = list[0] || {};
+            var badgeClass = first.rescueAuditStatus === 'MATCHED' ? 'badge-ok' : 'badge-warn';
+            document.getElementById('qrResult').innerHTML =
+              '<div><strong>Thu bài thành công!</strong> Điểm: <strong>' + (first.tongDiem !== undefined ? first.tongDiem : 'N/A') + '</strong></div>' +
+              '<div>Đối soát máy chủ: <span class="badge ' + badgeClass + '">' + (first.rescueAuditStatus || 'OK') + '</span> ' + (first.rescueAuditNote || '') + '</div>';
+            document.getElementById('inpQrPayload').value = '';
+            loadLive();
+          })
+          .catch(function (e) {
+            document.getElementById('qrResult').innerHTML = '<span style="color:#b91c1c;">Từ chối thu QR: ' + (e.message || e) + '</span>';
+          });
+      };
+    })();
+  </script>
+</body>
+</html>
